@@ -53,3 +53,108 @@ func TestTransaction_NoAction(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAccStatusChange_RoundTrip(t *testing.T) {
+	tests := []struct {
+		name         string
+		statusType   AccStatusChangeType
+		expectedBits string
+	}{
+		{
+			name:         "Unchanged",
+			statusType:   AccStatusChangeUnchanged,
+			expectedBits: "0",
+		},
+		{
+			name:         "Frozen",
+			statusType:   AccStatusChangeFrozen,
+			expectedBits: "10",
+		},
+		{
+			name:         "Deleted",
+			statusType:   AccStatusChangeDeleted,
+			expectedBits: "11",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Create AccStatusChange with the specified type
+			original := AccStatusChange{Type: tt.statusType}
+
+			// Convert to cell
+			c, err := original.ToCell()
+			if err != nil {
+				t.Fatalf("ToCell() failed: %v", err)
+			}
+
+			// Verify the cell has the expected bit representation
+			slice := c.BeginParse()
+			remaining := slice.BitsLeft()
+			expectedBitCount := len(tt.expectedBits)
+			if remaining != uint(expectedBitCount) {
+				t.Errorf("Expected %d bits, got %d bits", expectedBitCount, remaining)
+			}
+
+			// Load back from cell
+			var loaded AccStatusChange
+			err = loaded.LoadFromCell(c.BeginParse())
+			if err != nil {
+				t.Fatalf("LoadFromCell() failed: %v", err)
+			}
+
+			// Verify the type matches
+			if loaded.Type != original.Type {
+				t.Errorf("Type mismatch: expected %s, got %s", original.Type, loaded.Type)
+			}
+		})
+	}
+}
+
+func TestAccStatusChange_BitPatterns(t *testing.T) {
+	// Test that the bit patterns are correct by manually constructing cells
+	tests := []struct {
+		name       string
+		bits       uint64
+		bitCount   uint
+		expectType AccStatusChangeType
+	}{
+		{
+			name:       "Unchanged (0)",
+			bits:       0b0,
+			bitCount:   1,
+			expectType: AccStatusChangeUnchanged,
+		},
+		{
+			name:       "Frozen (10)",
+			bits:       0b10,
+			bitCount:   2,
+			expectType: AccStatusChangeFrozen,
+		},
+		{
+			name:       "Deleted (11)",
+			bits:       0b11,
+			bitCount:   2,
+			expectType: AccStatusChangeDeleted,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Create a cell with the specified bit pattern
+			c := cell.BeginCell().MustStoreUInt(tt.bits, tt.bitCount).EndCell()
+
+			// Load from cell
+			var status AccStatusChange
+			err := status.LoadFromCell(c.BeginParse())
+			if err != nil {
+				t.Fatalf("LoadFromCell() failed: %v", err)
+			}
+
+			// Verify the type matches
+			if status.Type != tt.expectType {
+				t.Errorf("Expected type %s, got %s", tt.expectType, status.Type)
+			}
+		})
+	}
+}
